@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcfaef">
+  <title>Schedulo · Timetable to Google Calendar</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="script.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="logo.svg" alt="" width="39" height="39">Schedulo</div>
+    <nav aria-label="Help and account">
+      <button class="quiet" id="help" aria-label="How it works">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 5 2.3q-2 1.2-2 2.4M12 17h.01"/></svg>
+        <span>How it works</span>
+      </button>
+      <button class="secondary" id="account"><img src="google.svg" alt="" width="19" height="19"><span>Connect Google</span></button>
+    </nav>
+  </header>
+
+  <main>
+    <p id="notice" role="status" hidden></p>
+    <section id="upload" aria-labelledby="headline">
+      <h1 id="headline">Your timetable, <em>synced.<svg viewBox="0 0 220 18" aria-hidden="true">
+        <path fill="#f6c661" d="M2 12Q98-10 216 9Q223 11 215 13Q112 2 5 17Q-1 18 2 12Z"/>
+      </svg></em></h1>
+      <p class="subtitle">Turn a screenshot of your timetable into Google Calendar events.</p>
+      <input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+      <div class="paper" id="dropzone">
+        <div class="dashed">
+          <div id="empty">
+            <img src="folder.svg" class="folder" alt="">
+            <h2>Drop your timetable here</h2>
+            <p class="paste">or paste an image with <kbd id="modifier">Ctrl</kbd> + <kbd>V</kbd></p>
+            <button id="choose" class="primary">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+              Choose image
+            </button>
+            <p class="formats">PNG, JPG or WebP &nbsp;·&nbsp; Up to 10 MB</p>
+          </div>
+          <div id="selected" hidden>
+            <img id="preview" alt="Your selected timetable">
+            <h2 id="filename"></h2>
+            <p class="paste">Scanning sends this image to Google Gemini.</p>
+            <div class="actions">
+              <button id="remove" class="secondary">Remove</button>
+              <button id="scan" class="primary">Scan timetable</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="sample">No image handy?
+        <button class="link" id="sample">Try a sample timetable
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+        </button>
+      </div>
+      <button id="manual" class="link" hidden>Enter classes manually</button>
+    </section>
+
+    <section id="review" hidden aria-labelledby="review-title">
+      <div class="row">
+        <button id="reset" class="link">← Start over</button>
+        <button id="view" class="link">View original image</button>
+      </div>
+      <h1 id="review-title" tabindex="-1">Review your week</h1>
+      <p class="subtitle" id="review-summary"></p>
+      <div class="workspace">
+        <div class="paper panel">
+          <div class="row"><h2>Weekly classes</h2><button class="secondary" id="add">+ Add class</button></div>
+          <div id="classes"></div>
+        </div>
+        <form id="semester" class="paper panel">
+          <h2>Semester dates</h2>
+          <div class="pair">
+            <label>First day<input name="termStart" type="date" required></label>
+            <label>Last day<input name="termEnd" type="date" required></label>
+          </div>
+          <label>Campus time zone<select name="timeZone"></select></label>
+          <div id="breaks"></div>
+          <button type="button" class="link" id="add-break">+ Add a break</button>
+          <hr>
+          <button type="submit" class="primary" id="export">Add to Google Calendar</button>
+          <button type="submit" class="secondary" id="download">Download calendar (.ics)</button>
+          <p class="hint">Classes repeat weekly, skipping your breaks.</p>
+        </form>
+      </div>
+    </section>
+    <section id="complete" hidden class="paper">
+      <img src="logo.svg" alt="" width="70">
+      <h1>Calendar updated</h1>
+      <p class="subtitle" id="result"></p>
+      <div class="actions">
+        <button class="secondary" id="restart">Start over</button>
+        <a class="primary" href="https://calendar.google.com/" target="_blank" rel="noopener">Open Google Calendar ↗</a>
+      </div>
+    </section>
+  </main>
+  <footer>Built by <a href="https://www.nailahabel.dev/" target="_blank" rel="noopener">Nailah Abel</a></footer>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <button class="close quiet" aria-label="Close">×</button>
+    <h2 id="guide-title">How it works</h2>
+    <ol>
+      <li><strong>Choose a timetable</strong>Upload, drop or paste a clear image with weekdays and times. Select Scan timetable to send it to Google Gemini for recognition.</li>
+      <li><strong>Check your classes</strong>Correct any misread times, rooms or days. Set the semester dates, campus time zone and any breaks.</li>
+      <li><strong>Add to your calendar</strong>Connect Google and confirm to add repeating events to your primary calendar, or download an .ics file.</li>
+    </ol>
+    <button class="secondary" id="manual-start">Enter classes manually</button>
+  </dialog>
+  <dialog id="image-dialog" aria-label="Original timetable">
+    <button class="close quiet" aria-label="Close">×</button>
+    <img id="original" alt="Uploaded timetable">
+  </dialog>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <button class="close quiet" aria-label="Close">×</button>
+    <h2 id="editor-title">Edit class</h2>
+    <form id="lesson">
+      <label>Course name or code<input name="course_code" required maxlength="100" pattern=".*\S.*" placeholder="e.g. COMP 2404"></label>
+      <label>Day<select name="day"></select></label>
+      <div class="pair">
+        <label>Starts<input name="start_time" type="time" required></label>
+        <label>Ends<input name="end_time" type="time" required></label>
+      </div>
+      <label>Room (optional)<input name="room" maxlength="150"></label>
+      <div class="row">
+        <button type="button" id="delete" class="quiet">Delete class</button>
+        <button type="submit" class="primary">Save class</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p></p>
+    <form method="dialog" class="actions">
+      <button value="cancel" class="secondary">Cancel</button>
+      <button value="yes" class="primary"></button>
+    </form>
+  </dialog>
+  <template id="break-template">
+    <div class="break">
+      <label>Break starts<input type="date" required></label>
+      <label>Break ends<input type="date" required></label>
+      <button type="button" aria-label="Remove break" class="quiet">×</button>
+    </div>
+  </template>
+</body>
+</html>

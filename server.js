@@ -1,221 +1,131 @@
+import 'dotenv/config';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
+import session from 'express-session';
 import multer from 'multer';
-import cors from 'cors';
-import { GoogleGenAI } from '@google/genai';
-import 'dotenv/config'; 
-import { google } from 'googleapis';
+import { InputError } from './public/schedule.js';
+import { buildEvents, calendarFile } from './calendar.js';
+import { googleClient, scanTimetable, addEvents } from './integrations.js';
 
-const app = express();
-app.use(cors()); 
-app.use(express.json());
-
-const upload = multer({ storage: multer.memoryStorage() });
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
-const oauth2Client = new google.auth.OAuth2(
-  process.env.GOOGLE_CLIENT_ID,
-  process.env.GOOGLE_CLIENT_SECRET,
-  'http://localhost:3000/oauth2callback' 
-);
-
-// Helper array tracking strings to map day numbers dynamically
-const DAYS_ORDER = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-// ==========================================
-// 1. TIMETABLE EXTRACTION ROUTE
-// ==========================================
-app.post('/api/extract-schedule', upload.single('timetable'), async (req, res) => {
-    try {
-        if (!req.file) {
-            return res.status(400).json({ error: 'No image file uploaded.' });
-        }
-
-        const base64Image = req.file.buffer.toString('base64');
-        const mimeType = req.file.mimetype;
-
-        const prompt = `
-            Analyze this university timetable image. Extract all course slots and format them into a valid JSON array.
-            Each object in the array must strictly match this schema:
-            {
-                "day": "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", or "Sunday"
-                "course_code": "e.g., COMP 2404",
-                "start_time": "HH:MM",
-                "end_time": "HH:MM",
-                "room": "e.g., NN 231"
-            }
-            Return ONLY the raw JSON data array. No markdown wrappers.
-            If you do not detect any text return nothing.
-            If you do not detect a schedule return nothing.
-        `;
-
-        const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
-            contents: [
-                prompt,
-                {
-                    inlineData: {
-                        data: base64Image,
-                        mimeType: mimeType
-                    }
-                }
-            ],
-        });
-
-        const responseText = response.text;
-        const cleanJsonText = responseText.replace(/```json|```/g, "").trim();
-        const parsedSchedule = JSON.parse(cleanJsonText);
-
-        const structuredByDay = {
-            Monday: [], Tuesday: [], Wednesday: [], 
-            Thursday: [], Friday: [], Saturday: [], Sunday: []
-        };
-
-        parsedSchedule.forEach(item => {
-            if (structuredByDay[item.day]) {
-                structuredByDay[item.day].push(item);
-            } else {
-                console.warn(`Unexpected day format found: ${item.day}`);
-            }
-        });
-
-        res.json({ schedule: structuredByDay });
-
-    } catch (error) {
-        console.error("CRITICAL BACKEND ERROR:", error);
-        if (error.status === 429) {
-            return res.status(429).json({ error: 'System is busy. Please try again in a minute.' });
-        }
-        res.status(500).json({ error: error.message || 'Failed to accurately parse the timetable image.' });
-    }
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0 },
 });
 
-// ==========================================
-// 2. GOOGLE AUTH ROUTES
-// ==========================================
-app.get('/api/auth/google', (req, res) => {
-  const url = oauth2Client.generateAuthUrl({
-    access_type: 'offline', 
-    scope: ['https://www.googleapis.com/auth/calendar.events'],
+function imageType(buffer) {
+  if (buffer.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+  if (buffer.subarray(0, 3).toString('hex') === 'ffd8ff') return 'image/jpeg';
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+}
+
+export function createApp({ scan = scanTimetable, oauth = googleClient, insert = addEvents } = {}) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((_req, res, next) => {
+    res.set('Content-Security-Policy', "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'self'");
+    res.set('Referrer-Policy', 'no-referrer');
+    res.set('X-Content-Type-Options', 'nosniff');
+    next();
   });
-  res.json({ url });
-});
-
-app.get('/oauth2callback', async (req, res) => {
-  const { code } = req.query;
-  try {
-    const { tokens } = await oauth2Client.getToken(code);
-    oauth2Client.setCredentials(tokens);
-    res.redirect('http://127.0.0.1:5500/index.html?auth=success');
-  } catch (error) {
-    console.error('Error retrieving access token', error);
-    res.redirect('http://127.0.0.1:5500/index.html?auth=error');
+  const local = path => fileURLToPath(new URL(path, import.meta.url));
+  for (const font of ['dm-sans', 'fraunces']) {
+    app.use('/fonts', express.static(local(`./node_modules/@fontsource-variable/${font}/files/`)));
   }
-});
+  app.use(express.static(local('./public/')));
+  app.use(session({
+    name: 'schedulo.sid',
+    secret: process.env.SESSION_SECRET || randomBytes(32).toString('hex'),
+    resave: false, saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 60 * 60 * 1000 },
+  }));
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    // Same-origin JS can set this header. Cross-site HTML forms cannot.
+    if (req.method === 'POST' && req.get('X-Schedulo') !== '1') return res.sendStatus(403);
+    next();
+  });
+  app.use(express.json({ limit: '128kb' }));
 
-// ==========================================
-// 3. GOOGLE CALENDAR EXPORT ROUTE (TIMEZONE INSULATED)
-// ==========================================
-app.post('/api/create-events', async (req, res) => {
-  try {
-    const { schedule, termStart, termEnd, breaks } = req.body; 
-    
-    if (!schedule || !termStart || !termEnd) {
-        return res.status(400).json({ error: 'Missing configuration metrics: schedule, termStart, or termEnd.' });
+  app.post('/api/extract-schedule', upload.single('timetable'), async (req, res) => {
+    if (!req.file || imageType(req.file.buffer) !== req.file.mimetype) {
+      throw new InputError('Choose a PNG, JPG or WebP image.');
     }
+    if (scan === scanTimetable && !process.env.GEMINI_API_KEY) {
+      return res.status(503).json({ error: 'Scanning needs a Gemini API key. Add GEMINI_API_KEY to .env and restart, or enter your classes manually.' });
+    }
+    res.json({ schedule: await scan(req.file) });
+  });
 
-    console.log(`\n--- RECEIVED EXPORT REQUEST ---`);
-    console.log(`Raw Frontend Inputs -> Start: ${termStart}, End: ${termEnd}`);
-
-    const calendar = google.calendar({ version: 'v3', auth: oauth2Client });
-
-    // 1. Format termEnd cleanly into the format Google's UNTIL string requires (YYYYMMDDTHHMMSSZ)
-    const cleanEndString = termEnd.replace(/-/g, '');
-    const semesterEndDate = `${cleanEndString}T235959Z`;
-
-    // 2. Build a dynamic list of exception dates (EXDATE) from the user's custom breaks
-    const exceptionDatesList = [];
-    (breaks || []).forEach(b => {
-        // Splitting by '-' and parsing explicitly keeps JavaScript inside local time execution context
-        const [sYear, sMonth, sDay] = b.start.split('-').map(Number);
-        const [eYear, eMonth, eDay] = b.end.split('-').map(Number);
-
-        let loopDate = new Date(sYear, sMonth - 1, sDay);
-        const stopDate = new Date(eYear, eMonth - 1, eDay);
-        
-        while (loopDate <= stopDate) {
-            const yyyy = loopDate.getFullYear();
-            const mm = String(loopDate.getMonth() + 1).padStart(2, '0');
-            const dd = String(loopDate.getDate()).padStart(2, '0');
-            exceptionDatesList.push(`${yyyy}${mm}${dd}`);
-            
-            loopDate = new Date(loopDate.getTime() + 24 * 60 * 60 * 1000);
-        }
-    });
-
-    const flatSchedule = [];
-    for (const day in schedule) {
-      schedule[day].forEach(item => {
-        flatSchedule.push({ ...item, day: day });
+  app.get('/api/session', (req, res) => {
+    res.json({ connected: Boolean(req.session.tokens) });
+  });
+  app.post('/api/auth/google', (req, res) => {
+    if (oauth === googleClient && !(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)) {
+      return res.status(503).json({ error: 'Google sign-in needs a client ID and secret in .env. You can still download a calendar file.' });
+    }
+    req.session.state = randomUUID();
+    res.json({ url: oauth().generateAuthUrl({
+      scope: ['https://www.googleapis.com/auth/calendar.events'],
+      state: req.session.state, access_type: 'online',
+    }) });
+  });
+  app.get('/oauth2callback', async (req, res) => {
+    const { code, state } = req.query;
+    if (!req.session.state || state !== req.session.state || typeof code !== 'string') {
+      return res.redirect('/?auth=error');
+    }
+    delete req.session.state;
+    try {
+      const { tokens } = await oauth().getToken(code);
+      req.session.regenerate(error => {
+        if (error) return res.redirect('/?auth=error');
+        req.session.tokens = tokens;
+        res.redirect('/?auth=success');
       });
+    } catch {
+      res.redirect('/?auth=error');
     }
+  });
+  app.post('/api/logout', (req, res, next) => {
+    req.session.destroy(error => error ? next(error) : res.clearCookie('schedulo.sid').sendStatus(204));
+  });
 
-    // 3. Dynamically compute the first matching calendar date for each class
-    for (const item of flatSchedule) {
-      // FIX: Split the string manually to completely bypass the UTC-midnight timezone shifting bug
-      const [startYear, startMonth, startDay] = termStart.split('-').map(Number);
-      let firstClassDate = new Date(startYear, startMonth - 1, startDay);
-      
-      const safetyLimit = new Date(firstClassDate.getTime() + 7 * 24 * 60 * 60 * 1000);
-      
-      while (DAYS_ORDER[firstClassDate.getDay()] !== item.day && firstClassDate < safetyLimit) {
-          firstClassDate = new Date(firstClassDate.getTime() + 24 * 60 * 60 * 1000);
-      }
-
-      const yyyy = firstClassDate.getFullYear();
-      const mm = String(firstClassDate.getMonth() + 1).padStart(2, '0');
-      const dd = String(firstClassDate.getDate()).padStart(2, '0');
-      
-      const baseDateIso = `${yyyy}-${mm}-${dd}`;
-      const startDateTime = `${baseDateIso}T${item.start_time}:00`;
-      const endDateTime = `${baseDateIso}T${item.end_time}:00`;
-
-      console.log(`Mapping ${item.course_code}: First Event Date calculated as -> ${startDateTime}`);
-
-      const timeClean = item.start_time.replace(/:/g, '');
-      const rruleComponents = [`RRULE:FREQ=WEEKLY;UNTIL=${semesterEndDate}`];
-      
-      if (exceptionDatesList.length > 0) {
-          const formattedExDates = exceptionDatesList.map(dStr => `${dStr}T${timeClean}00`).join(',');
-          rruleComponents.push(`EXDATE;TZID=America/Toronto:${formattedExDates}`);
-      }
-
-      const event = {
-        summary: item.course_code,
-        location: item.room || 'TBD',
-        description: 'Automatically added by Schedulo',
-        start: {
-          dateTime: startDateTime,
-          timeZone: 'America/Toronto', 
-        },
-        end: {
-          dateTime: endDateTime,
-          timeZone: 'America/Toronto',
-        },
-        recurrence: rruleComponents
-      };
-
-      await calendar.events.insert({
-        calendarId: 'primary',
-        resource: event,
-      });
+  app.post('/api/calendar.ics', (req, res) => {
+    res.attachment('schedulo.ics').type('text/calendar').send(calendarFile(buildEvents(req.body)));
+  });
+  app.post('/api/create-events', async (req, res) => {
+    if (!req.session.tokens) return res.status(401).json({ error: 'Connect Google before exporting.' });
+    const events = buildEvents(req.body);
+    if (typeof req.body.batch !== 'string' || !/^[a-f0-9-]{36}$/.test(req.body.batch)) {
+      throw new InputError('Missing export ID. Reload and try again.');
     }
+    try {
+      await insert(req.session.tokens, req.body.batch, events);
+      res.json({ count: events.length });
+    } catch (error) {
+      if (error.response?.status === 401) {
+        delete req.session.tokens;
+        return res.status(401).json({ error: 'Your Google session expired. Reconnect and retry.' });
+      }
+      res.status(502).json({ error: 'Export interrupted. Some classes may have been added. Retry without changing the schedule to finish.' });
+    }
+  });
 
-    res.json({ success: true, message: 'All classes successfully added to your Google Calendar!' });
+  app.use((error, _req, res, _next) => {
+    if (error instanceof InputError) return res.status(400).json({ error: error.message });
+    if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Choose one image up to 10 MB.' });
+    if (error.status === 429) return res.status(429).json({ error: 'Scan limit reached. Try again in a minute.' });
+    if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
+      return res.status(400).json({ error: 'Invalid request body.' });
+    }
+    console.error('Request failed', error.name, error.status);
+    res.status(500).json({ error: 'Request failed. Check your connection and server configuration, then try again.' });
+  });
+  return app;
+}
 
-  } catch (error) {
-    console.error('Calendar Error:', error);
-    res.status(500).json({ error: 'Failed to add events to Google Calendar.' });
-  }
-});
-
-app.listen(3000, () => console.log('Server running safely on port 3000'));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 3000);
+  createApp().listen(port, '0.0.0.0', () => console.log(`Schedulo at http://localhost:${port}`));
+}
