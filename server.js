@@ -54,7 +54,26 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
     if (scan === scanTimetable && !process.env.GEMINI_API_KEY) {
       return res.status(503).json({ error: 'Scanning needs a Gemini API key. Add GEMINI_API_KEY to .env and restart, or enter your classes manually.' });
     }
-    res.json({ schedule: await scan(req.file) });
+    try {
+      res.json({ schedule: await scan(req.file) });
+    } catch (error) {
+      if (error instanceof InputError) throw error;
+      const status = Number(error.status);
+      const keyError = /API_KEY_INVALID|API key (not valid|expired|was reported as leaked)/i.test(error.message);
+      const messages = {
+        400: 'Gemini rejected the image or scan settings. Try a fresh PNG screenshot and check GEMINI_MODEL.',
+        401: 'Gemini rejected the API key. Check GEMINI_API_KEY in .env and restart the server.',
+        403: 'Gemini denied access. Check your API key restrictions and project permissions in Google AI Studio.',
+        404: 'Gemini could not find the model. Check GEMINI_MODEL in .env and restart the server.',
+        429: 'Gemini scan quota reached. Check your quota in Google AI Studio or try later.',
+      };
+      const reason = keyError ? 401 : status;
+      const fallback = status >= 500 ? 'Gemini is temporarily unavailable. Try again shortly.'
+        : 'The server could not complete the Gemini request. Check the terminal for the error code.';
+      // Never log raw SDK errors, which can contain credentials or image data.
+      console.error('Scan failed', error.name, status || error.cause?.code || 'unknown');
+      res.status(status === 429 ? 429 : 502).json({ error: messages[reason] || fallback });
+    }
   });
 
   app.get('/api/session', (req, res) => {
@@ -115,7 +134,6 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
   app.use((error, _req, res, _next) => {
     if (error instanceof InputError) return res.status(400).json({ error: error.message });
     if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Choose one image up to 10 MB.' });
-    if (error.status === 429) return res.status(429).json({ error: 'Scan limit reached. Try again in a minute.' });
     if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
       return res.status(400).json({ error: 'Invalid request body.' });
     }

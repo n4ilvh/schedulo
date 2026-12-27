@@ -1,6 +1,5 @@
 import { DAYS, TIME_ZONES, validateSemester } from './schedule.js';
 import { request, downloadCalendar } from './api.js';
-import { sample } from './sample.js';
 
 const $ = id => document.getElementById(id);
 const semester = $('semester');
@@ -14,7 +13,6 @@ let scanning = false;
 let schedule = [];
 let editing;
 let batch;
-let source;
 
 function notify(message = '', success = false) {
   $('notice').hidden = !message;
@@ -48,7 +46,7 @@ for (const button of document.querySelectorAll('.close')) {
 }
 
 // Keep the image local until the user explicitly requests a scan.
-function selectImage(file) {
+function selectImage(file, pasted = false) {
   if (scanning) return;
   notify();
   if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024)) {
@@ -64,7 +62,7 @@ function selectImage(file) {
   $('file').value = '';
   if (file) {
     $('preview').src = imageUrl;
-    $('filename').textContent = file.name;
+    $('filename').textContent = pasted ? 'Pasted image' : file.name;
   } else {
     $('preview').removeAttribute('src');
     $('original').removeAttribute('src');
@@ -75,10 +73,24 @@ if (/Mac|iPhone|iPad/.test(navigator.platform)) $('modifier').textContent = '⌘
 $('choose').onclick = () => $('file').click();
 $('file').onchange = event => selectImage(event.target.files[0]);
 $('remove').onclick = () => selectImage();
+// Read the paste event synchronously. Some browsers expose screenshots only
+// through DataTransferItem.getAsFile(), others through the files collection.
 document.addEventListener('paste', event => {
-  if (!$('upload').hidden && !document.querySelector('dialog[open]') && event.clipboardData.files.length) {
-    selectImage(event.clipboardData.files[0]);
+  if (scanning || $('upload').hidden || document.querySelector('dialog[open]')) return;
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const item = Array.from(clipboard.items ?? []).find(
+    entry => entry.kind === 'file' && entry.type.startsWith('image/')
+  );
+  const image = item?.getAsFile() ?? Array.from(clipboard.files ?? []).find(
+    file => file.type.startsWith('image/')
+  );
+  if (!image) {
+    notify('No image found. Copy the screenshot itself or use Choose image.');
+    return;
   }
+  event.preventDefault();
+  selectImage(image, true);
 });
 const dropzone = $('dropzone');
 document.addEventListener('dragover', event => {
@@ -96,7 +108,7 @@ document.addEventListener('drop', event => {
 
 function setScanning(active) {
   scanning = active;
-  for (const id of ['scan', 'remove', 'manual', 'sample', 'account', 'manual-start']) $(id).disabled = active;
+  for (const id of ['scan', 'remove', 'manual', 'account', 'manual-start']) $(id).disabled = active;
   $('scan').textContent = active ? 'Scanning…' : 'Scan timetable';
 }
 
@@ -107,7 +119,7 @@ $('scan').onclick = async () => {
     const data = new FormData();
     data.append('timetable', imageFile);
     const result = await request('extract-schedule', data);
-    beginReview(result.schedule, 'scan');
+    beginReview(result.schedule);
   } catch (error) {
     notify(error.message);
   } finally {
@@ -119,13 +131,9 @@ $('view').onclick = () => {
   $('original').src = imageUrl;
   $('image-dialog').showModal();
 };
-$('sample').onclick = () => {
-  selectImage();
-  beginReview([...sample], 'sample');
-};
 $('manual-start').onclick = $('manual').onclick = () => {
   $('guide').close();
-  beginReview([], 'manual');
+  beginReview([]);
   editClass();
 };
 
@@ -135,15 +143,11 @@ for (const tz of TIME_ZONES) {
   zone.add(new Option(tz.replaceAll('_', ' '), tz));
 }
 
-function beginReview(classes, origin, id = crypto.randomUUID()) {
+function beginReview(classes, id = crypto.randomUUID()) {
   schedule = classes;
-  source = origin;
   batch = id;
   showPage('review');
   $('view').hidden = !imageUrl;
-  $('review-summary').textContent = origin === 'sample'
-    ? 'Sample timetable · Select any class to edit its details.'
-    : 'Check the times, rooms and semester dates before exporting.';
   renderClasses();
   $('review-title').focus({ preventScroll: true });
 }
@@ -232,7 +236,7 @@ function readDraft() {
     const [from, to] = row.querySelectorAll('input');
     return { start: from.value, end: to.value };
   });
-  return { schedule, source, batch, breaks, ...Object.fromEntries(new FormData(semester)) };
+  return { schedule, batch, breaks, ...Object.fromEntries(new FormData(semester)) };
 }
 
 function reset() {
@@ -290,14 +294,14 @@ async function restoreSession() {
     if (draft) {
       for (const key of ['termStart', 'termEnd', 'timeZone']) semester.elements[key].value = draft[key];
       draft.breaks.forEach(addBreak);
-      beginReview(draft.schedule, draft.source, draft.batch);
+      beginReview(draft.schedule, draft.batch);
     }
     if (auth !== 'success') notify('Google sign-in was cancelled or failed. You can try again.');
   }
   try {
     setConnected((await request('session')).connected);
-  } catch {
-    notify('Couldn’t reach the server. Check that Schedulo is running.');
+  } catch (error) {
+    notify(error.message);
   }
 }
 
