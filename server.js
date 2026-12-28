@@ -74,7 +74,7 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
         429: 'Gemini scan quota reached. Check your quota in Google AI Studio or try later.',
       };
       const reason = keyError ? 401 : status;
-      const fallback = status >= 500 ? 'Gemini is temporarily unavailable. Try again shortly.'
+      const fallback = status >= 500 ? 'Gemini is busy. Your image is still selected. Try again later or enter classes manually.'
         : 'The server could not complete the Gemini request. Check the terminal for the error code.';
       // Never log raw SDK errors, which can contain credentials or image data.
       console.error('Scan failed', error.name, status || error.cause?.code || 'unknown');

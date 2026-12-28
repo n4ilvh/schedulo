@@ -55,3 +55,22 @@ test('an unavailable legacy Flash model retries on the current Flash alias', asy
   assert.equal(classes.length, 1);
   assert.match(calls[1], /gemini-flash-latest/);
 });
+
+test('503 switches to Flash-Lite once and 429 stops immediately', async t => {
+  const old = process.env;
+  process.env = { ...old, GEMINI_API_KEY: 'test', GEMINI_MODEL: 'gemini-flash-latest' };
+  t.after(() => { process.env = old; });
+  const urls = [];
+  let status = 503;
+  t.mock.method(globalThis, 'fetch', async url => {
+    urls.push(String(url));
+    return Response.json({ error: { code: status, message: 'Busy' } }, { status });
+  });
+  const file = { mimetype:'image/png', buffer:Buffer.from('test') };
+  await assert.rejects(scanTimetable(file), {status:503});
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /gemini-flash-lite-latest/);
+  status = 429;
+  await assert.rejects(scanTimetable(file), {status:429});
+  assert.equal(urls.length, 3);
+});

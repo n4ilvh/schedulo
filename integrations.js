@@ -19,7 +19,10 @@ const schema = {
 };
 
 export async function scanTimetable(file) {
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const ai = new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY,
+    httpOptions: { timeout: 20000 },
+  });
   const model = process.env.GEMINI_MODEL?.trim().replace(/^models\//, '') || 'gemini-flash-latest';
   const request = {
     model,
@@ -36,9 +39,16 @@ export async function scanTimetable(file) {
     const result = await ai.models.generateContent(request);
     return parseScan(result.text);
   } catch (error) {
-    // Older installs pinned 2.5 Flash. Retry only if that model is unavailable.
-    if (error.status !== 404 || model !== 'gemini-2.5-flash') throw error;
-    const result = await ai.models.generateContent({ ...request, model: 'gemini-flash-latest' });
+    const legacy = error.status === 404 && model === 'gemini-2.5-flash';
+    const transient = [500, 502, 503, 504].includes(error.status) ||
+      ['AbortError', 'TimeoutError'].includes(error.name);
+    if (!legacy && !transient) throw error;
+
+    // One alternate model per upload. Never retry invalid keys or rate limits.
+    const fallback = legacy || model === 'gemini-flash-lite-latest'
+      ? 'gemini-flash-latest' : 'gemini-flash-lite-latest';
+    console.warn('Scan switching models', error.status ?? error.name);
+    const result = await ai.models.generateContent({ ...request, model: fallback });
     return parseScan(result.text);
   }
 }
