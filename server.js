@@ -53,18 +53,21 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
   });
   app.use(express.json({ limit: '128kb' }));
 
-  app.post('/api/extract-schedule', upload.single('timetable'), host.limit, async (req, res) => {
+  app.post('/api/extract-schedule', upload.single('timetable'), (req, res, next) => {
     if (!req.file || imageType(req.file.buffer) !== req.file.mimetype) {
       throw new InputError('Choose a PNG, JPG or WebP image.');
     }
     if (scan === scanTimetable && !process.env.GEMINI_API_KEY) {
       return res.status(503).json({ error: 'Scanning needs a Gemini API key. Add GEMINI_API_KEY to .env and restart, or enter your classes manually.' });
     }
+    next();
+  }, host.limit, async (req, res) => {
     try {
       res.json({ schedule: await scan(req.file) });
     } catch (error) {
       if (error instanceof InputError) throw error;
       const status = Number(error.status);
+      if (!status || status >= 500 || status === 429) await res.locals.refundScan?.();
       const keyError = /API_KEY_INVALID|API key (not valid|expired|was reported as leaked)/i.test(error.message);
       const messages = {
         400: 'Gemini rejected the image or scan settings. Try a fresh PNG screenshot and check GEMINI_MODEL.',

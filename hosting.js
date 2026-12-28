@@ -39,15 +39,26 @@ export function hosting(env = process.env) {
     const visitor = createHmac('sha256', env.SESSION_SECRET).update(ip || 'unknown').digest('hex');
     const day = new Date().toISOString().slice(0, 10);
     const script = `
-      if tonumber(redis.call('GET', KEYS[1]) or 0) >= 5 or
-         tonumber(redis.call('GET', KEYS[2]) or 0) >= 50 then return 0 end
+      if tonumber(redis.call('GET', KEYS[1]) or 0) >= 15 then return 'visitor' end
+      if tonumber(redis.call('GET', KEYS[2]) or 0) >= 50 then return 'site' end
       for i=1,2 do redis.call('INCR', KEYS[i]) redis.call('EXPIRE', KEYS[i], 86400) end
       return 1`;
     try {
       const key = prefix + 'scan:' + day;
-      if (!await command('EVAL', script, 2, key + ':' + visitor, key)) {
-        return res.status(429).json({ error: 'Daily scan limit reached. Use manual entry or try tomorrow.' });
+      const personal = key + ':' + visitor;
+      const result = await command('EVAL', script, 2, personal, key);
+      if (result !== 1) {
+        const scope = result === 'visitor' ? 'This network has used its 15 daily scans.' : 'Schedulo has reached 50 scans today.';
+        return res.status(429).json({ error: scope + ' Limits reset at midnight UTC. Manual entry is still available.' });
       }
+      // Keep the global budget bounded even during a provider outage.
+      res.locals.refundScan = async () => {
+        try {
+          await command('EVAL', "if tonumber(redis.call('GET', KEYS[1]) or 0) > 0 then return redis.call('DECR', KEYS[1]) end return 0", 1, personal);
+        } catch {
+          console.warn('Could not refund scan allowance');
+        }
+      };
     } catch {
       return res.status(503).json({ error: 'Scan limits are temporarily unavailable. Use manual entry.' });
     }
