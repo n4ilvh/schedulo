@@ -1,3 +1,4 @@
+import { hosting } from './hosting.js';
 import 'dotenv/config';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +11,7 @@ import { googleClient, scanTimetable, addEvents } from './integrations.js';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 0 },
+  limits: { fileSize: 4 * 1024 * 1024, files: 1, fields: 0 },
 });
 
 function imageType(buffer) {
@@ -29,15 +30,20 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
     next();
   });
   const local = path => fileURLToPath(new URL(path, import.meta.url));
-  for (const font of ['dm-sans', 'fraunces']) {
-    app.use('/fonts', express.static(local(`./node_modules/@fontsource-variable/${font}/files/`)));
-  }
+  const host = hosting();
+  if (process.env.VERCEL === '1') app.set('trust proxy', 1);
   app.use(express.static(local('./public/')));
-  app.use(session({
+  app.get('/', (_req, res) => res.redirect('/index.html'));
+  const authRoutes = ['/api/auth/google', '/api/session', '/api/logout', '/api/create-events', '/oauth2callback'];
+  if (host.live && (!host.ready || !process.env.GOOGLE_REDIRECT_URI?.startsWith('https://'))) {
+    app.get('/api/session', (_req, res) => res.json({ connected: false }));
+    app.use(authRoutes, (_req, res) => res.status(503).json({ error: 'Google sign-in is not configured. Download your calendar file instead.' }));
+  } else app.use(authRoutes, session({
+    store: host.store,
     name: 'schedulo.sid',
     secret: process.env.SESSION_SECRET || randomBytes(32).toString('hex'),
     resave: false, saveUninitialized: false,
-    cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto', maxAge: 60 * 60 * 1000 },
+    cookie: { httpOnly: true, sameSite: 'lax', secure: host.live || 'auto', maxAge: 60 * 60 * 1000 },
   }));
   app.use('/api', (req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -47,7 +53,7 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
   });
   app.use(express.json({ limit: '128kb' }));
 
-  app.post('/api/extract-schedule', upload.single('timetable'), async (req, res) => {
+  app.post('/api/extract-schedule', upload.single('timetable'), host.limit, async (req, res) => {
     if (!req.file || imageType(req.file.buffer) !== req.file.mimetype) {
       throw new InputError('Choose a PNG, JPG or WebP image.');
     }
@@ -92,18 +98,18 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
   app.get('/oauth2callback', async (req, res) => {
     const { code, state } = req.query;
     if (!req.session.state || state !== req.session.state || typeof code !== 'string') {
-      return res.redirect('/?auth=error');
+      return res.redirect('/index.html?auth=error');
     }
     delete req.session.state;
     try {
       const { tokens } = await oauth().getToken(code);
       req.session.regenerate(error => {
-        if (error) return res.redirect('/?auth=error');
+        if (error) return res.redirect('/index.html?auth=error');
         req.session.tokens = tokens;
-        res.redirect('/?auth=success');
+        res.redirect('/index.html?auth=success');
       });
     } catch {
-      res.redirect('/?auth=error');
+      res.redirect('/index.html?auth=error');
     }
   });
   app.post('/api/logout', (req, res, next) => {
@@ -133,7 +139,7 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
 
   app.use((error, _req, res, _next) => {
     if (error instanceof InputError) return res.status(400).json({ error: error.message });
-    if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Choose one image up to 10 MB.' });
+    if (error instanceof multer.MulterError) return res.status(400).json({ error: 'Choose one image up to 4 MB.' });
     if (error.type === 'entity.parse.failed' || error.type === 'entity.too.large') {
       return res.status(400).json({ error: 'Invalid request body.' });
     }
@@ -143,7 +149,9 @@ export function createApp({ scan = scanTimetable, oauth = googleClient, insert =
   return app;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+export default createApp();
+
+if (!process.env.VERCEL && process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3000);
   createApp().listen(port, '0.0.0.0', () => console.log(`Schedulo at http://localhost:${port}`));
 }

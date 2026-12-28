@@ -39,7 +39,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
               Choose image
             </button>
-            <p class="formats">PNG, JPG or WebP &nbsp;·&nbsp; Up to 10 MB</p>
+            <p class="formats">PNG, JPG or WebP &nbsp;·&nbsp; Up to 4 MB</p>
           </div>
           <div id="selected" hidden>
             <img id="preview" alt="Your selected timetable">
@@ -52,7 +52,7 @@
           </div>
         </div>
       </div>
-      <button id="manual" class="link" hidden>Enter classes manually</button>
+      <button id="manual" class="link">Enter classes manually</button>
     </section>
 
     <section id="review" hidden aria-labelledby="review-title">
@@ -79,7 +79,7 @@
           <hr>
           <button type="submit" class="primary" id="export">Add to Google Calendar</button>
           <button type="submit" class="secondary" id="download">Download calendar (.ics)</button>
-          <p class="hint">Classes repeat weekly (skipping your breaks).</p>
+          <p class="hint">Classes repeat weekly, skipping your breaks.</p>
         </form>
       </div>
     </section>
@@ -94,33 +94,8 @@
     </section>
   </main>
   <footer>
-    <a class="signpost" href="https://www.nailahabel.dev/" target="_blank" rel="noopener"
-       aria-label="Made by Nailah Abel. Visit my portfolio (opens in a new tab)">
-      <svg viewBox="0 0 190 143" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round">
-        <ellipse cx="93" cy="133" rx="43" ry="5" fill="#658356" opacity=".32"/>
-        <path d="M81 132 85 8q0-4 4-4h10q4 0 4 4l-4 124Z" fill="#bd8551" stroke="#805637" stroke-width="2.6"/>
-        <path d="m89 9-4 120" stroke="#e1ad72" stroke-width="3"/>
-        <path d="M98 10 95 98m-3 11-1 19" stroke="#925f3e" stroke-width="2"/>
-        <g class="boards">
-          <g transform="rotate(-4 93 42)">
-            <path d="M9 24q0-4 4-4h143l27 22-26 21H13q-4 0-4-4Z" fill="#c98e47" stroke="#815735" stroke-width="2.5"/>
-            <path d="M9 21q0-4 4-4h143l27 22-26 20H13q-4 0-4-4Z" fill="#ffdc88" stroke="#815735" stroke-width="2.5"/>
-            <path d="M19 22h49m38 0h48l12 10" stroke="#fff0b4" stroke-width="2.5"/>
-            <path d="M16 54h22m89 0h23" stroke="#e8ad5a" stroke-width="2"/>
-            <circle cx="18" cy="38" r="2.4" fill="#956139"/>
-            <circle cx="160" cy="38" r="2.4" fill="#956139"/>
-            <text x="89" y="46" text-anchor="middle" fill="#46371d" class="signature">Nailah Abel</text>
-          </g>
-          <g transform="rotate(3 93 87)">
-            <rect x="33" y="70" width="119" height="33" rx="5" fill="#254530"/>
-            <rect x="33" y="67" width="119" height="32" rx="5" fill="#38684a" stroke="#254530" stroke-width="2.5"/>
-            <text x="51" y="88" class="portfolio" fill="#fffbea">Portfolio</text>
-            <path d="m124 88 10-10m-9 0h9v9" stroke="#fffbea" stroke-width="2.3"/>
-          </g>
-        </g>
-        <path d="M85 134q-15-24-30-21 6 15 30 21m-4-2q-17-7-31-4 3 7 31 4m0-1q0-19-11-23-1 12 11 23m17 2q8-24 23-24-3 15-23 24m5 0q11-11 28-10-7 11-28 10" fill="#59834f"/>
-      </svg>
-    </a>
+    Made by <a href="https://www.nailahabel.dev/" target="_blank" rel="noopener"
+      aria-label="Nailah Abel’s portfolio (opens in a new tab)">Nailah Abel <span aria-hidden="true">↗</span></a>
   </footer>
 
   <dialog id="guide" aria-labelledby="guide-title">

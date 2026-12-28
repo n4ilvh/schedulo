@@ -11,15 +11,17 @@ npm ci
 npm start
 ```
 
-Open [localhost:3000](http://localhost:3000). Express serves the website and API together. Use **Try a sample timetable** or **How it works → Enter classes manually** to try editing and downloading a calendar without credentials.
+Open [localhost:3000](http://localhost:3000). Express serves the website and API together. Use **How it works → Enter classes manually** to try editing and downloading a calendar without credentials.
+
+To paste an image, copy a screenshot and press **Ctrl+V** on Windows or Linux, or **⌘V** on Mac, while on the upload screen. On macOS, **Control+Shift+Command+4** copies a selection to the clipboard. Wait for the preview, then choose **Scan timetable**. A copied URL does not contain image data.
 
 Run `npm test` for the automated tests. They use local fixtures and simulated Google responses. Run `npm run dev` to restart the server automatically during development.
 
 ## Enable image scanning
 
 1. Copy `.env.example` to `.env` beside `server.js`. Keep that file private.
-2. Create a [Gemini API key](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY`. The default model is `gemini-2.5-flash`. You can set `GEMINI_MODEL` to a model available to your account that supports images and structured JSON.
-3. Restart the server. Choose, drop or paste one PNG, JPEG or WebP image up to 10 MB. Crop out names and student IDs before scanning. **Scan timetable** sends the image through the server to Gemini. Schedulo keeps the upload in memory and does not write it to disk.
+2. Create a [Gemini API key](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY`. The default model is `gemini-flash-latest`. You can set `GEMINI_MODEL` to a model available to your account that supports images and structured JSON.
+3. Restart the server. Choose, drop or paste one PNG, JPEG or WebP image up to 4 MB. Crop out names and student IDs before scanning. **Scan timetable** sends the image through the server to Gemini. Schedulo keeps the upload in memory and does not write it to disk.
 
 Check all results against the original. Weekdays and class times must be visible. The app assumes weekly classes that start and end on the same day. It does not infer rotating weeks, holidays or special exam schedules.
 
@@ -42,8 +44,5 @@ Schedulo writes to the signed-in account’s primary calendar only after confirm
 - `calendar.js` builds recurring events, break exceptions and calendar files.
 - `test/` contains the automated tests.
 
-## Before hosting publicly
-
-This setup is for personal use. The server uses Express's in-memory session store. Sessions last up to an hour and are lost on restart. Only the draft class details and semester settings travel through the Google sign-in redirect via browser session storage. The original image preview is cleared when leaving the page. Disconnect clears the local sign-in session. You can revoke the app’s grant in your Google account.
-
-Before public deployment, configure HTTPS and secure cookies, a persistent session store with a strong private `SESSION_SECRET`, and access controls and rate limits for the paid scanning endpoint. Keep API keys and OAuth secrets on the server.
+## Publishing
+See [the Vercel guide](DEPLOY.md) for deployment, session storage, limits and Google configuration.

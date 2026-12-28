@@ -49,8 +49,8 @@ for (const button of document.querySelectorAll('.close')) {
 function selectImage(file, pasted = false) {
   if (scanning) return;
   notify();
-  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024)) {
-    notify('Choose a PNG, JPG or WebP image up to 10 MB.');
+  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 4 * 1024 * 1024)) {
+    notify('Choose a PNG, JPG or WebP image up to 4 MB.');
     return;
   }
   if (imageUrl) URL.revokeObjectURL(imageUrl);
@@ -58,7 +58,6 @@ function selectImage(file, pasted = false) {
   imageUrl = file && URL.createObjectURL(file);
   $('empty').hidden = Boolean(file);
   $('selected').hidden = !file;
-  $('manual').hidden = !file;
   $('file').value = '';
   if (file) {
     $('preview').src = imageUrl;
